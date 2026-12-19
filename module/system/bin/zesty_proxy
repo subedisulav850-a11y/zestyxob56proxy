@@ -1,0 +1,63 @@
+#!/system/bin/sh
+# Zesty Capture — root proxy stub / launcher
+# Full binary should be a native mitm proxy that:
+#   - listens on LOCAL_PORT (from config)
+#   - accepts redirected TCP (iptables REDIRECT)
+#   - for HTTP: parse req/res, emit JSON line to FIFO
+#   - for HTTPS: optional TLS mitm with generated CA (user must install CA)
+#
+# This shell stub keeps the module installable and logs config for the app.
+# Replace with a compiled native binary for production capture.
+
+CONF=""
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --config) CONF="$2"; shift 2 ;;
+    *) shift ;;
+  esac
+done
+
+RUNTIME=/data/local/tmp/zesty_capture
+mkdir -p "$RUNTIME"
+LOG="$RUNTIME/proxy.log"
+FIFO="$RUNTIME/events.fifo"
+
+echo "$(date -Iseconds) zesty_proxy start conf=$CONF" >> "$LOG"
+
+if [ -n "$CONF" ] && [ -f "$CONF" ]; then
+  . "$CONF" 2>/dev/null || true
+  # re-read key=value
+  PORT=$(grep '^port=' "$CONF" | cut -d= -f2)
+  UIDT=$(grep '^uid=' "$CONF" | cut -d= -f2)
+  PKG=$(grep '^package=' "$CONF" | cut -d= -f2)
+  FIFO=$(grep '^fifo=' "$CONF" | cut -d= -f2)
+  echo "port=$PORT uid=$UIDT pkg=$PKG fifo=$FIFO" >> "$LOG"
+fi
+
+PORT=${PORT:-18999}
+FIFO=${FIFO:-$RUNTIME/events.fifo}
+[ -p "$FIFO" ] || mkfifo "$FIFO"
+
+# Heartbeat event so the app knows the proxy is alive
+echo "{\"ts\":$(date +%s000),\"method\":\"SYS\",\"url\":\"capture://proxy_up\",\"status\":0,\"status_text\":\"up\",\"package\":\"$PKG\",\"uid\":${UIDT:--1},\"req_headers\":[],\"res_headers\":[],\"req_body\":\"\",\"res_body\":\"proxy stub online — install native zesty_proxy for full HTTP dump\",\"duration_ms\":0}" > "$FIFO" &
+
+# Minimal plaintext HTTP accept loop using toybox/busybox nc if present
+if command -v nc >/dev/null 2>&1; then
+  echo "nc listener on $PORT" >> "$LOG"
+  while true; do
+    # Note: this is a best-effort stub; replace with native binary for concurrency + HTTPS
+    REQ=$(nc -l -p "$PORT" -w 5 2>/dev/null | head -c 65536)
+    [ -z "$REQ" ] && continue
+    METHOD=$(echo "$REQ" | head -n1 | awk '{print $1}')
+    URLPATH=$(echo "$REQ" | head -n1 | awk '{print $2}')
+    HOST=$(echo "$REQ" | grep -i '^Host:' | head -n1 | sed 's/[Hh]ost: //')
+    URL="http://${HOST}${URLPATH}"
+    TS=$(date +%s000)
+    # emit minimal JSON event
+    BODY=$(printf '%s' "$REQ" | sed 's/"/\\"/g' | tr '\n' ' ' | head -c 4000)
+    echo "{\"ts\":$TS,\"method\":\"$METHOD\",\"url\":\"$URL\",\"status\":0,\"status_text\":\"captured-req\",\"package\":\"$PKG\",\"uid\":${UIDT:--1},\"req_headers\":[],\"res_headers\":[],\"req_body\":\"$BODY\",\"res_body\":\"\",\"duration_ms\":0}" > "$FIFO" &
+  done
+else
+  echo "nc not found — waiting (native binary recommended)" >> "$LOG"
+  while true; do sleep 3600; done
+fi
