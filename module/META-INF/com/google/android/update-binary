@@ -1,0 +1,23 @@
+#!/sbin/sh
+# Magisk module installer (minimal)
+OUTFD=$2
+ZIPFILE=$3
+
+ui_print() { echo "$1"; }
+
+ui_print "*******************************"
+ui_print "  Zesty Capture Proxy Module"
+ui_print "*******************************"
+
+MODPATH=/data/adb/modules/zesty_capture
+mkdir -p "$MODPATH"
+unzip -o "$ZIPFILE" -d "$MODPATH" >&2
+
+# ensure scripts executable
+chmod 755 "$MODPATH/service.sh" 2>/dev/null
+chmod 755 "$MODPATH/system/bin/zesty_proxy" 2>/dev/null
+
+ui_print "- Installed to $MODPATH"
+ui_print "- Reboot required"
+ui_print "*******************************"
+exit 0
