@@ -1,0 +1,6 @@
+id=zesty_capture
+name=Zesty Capture Proxy
+version=v1.0.0
+versionCode=1
+author=@roha_uss
+description=Root HTTP/HTTPS capture helper for com.zesty.capture — transparent proxy + FIFO events
